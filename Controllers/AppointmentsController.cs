@@ -1,42 +1,66 @@
-using ClinicApi.Dtos;
-using ClinicApi.Models;
-using ClinicApi.Services;
+using ClinicManagement.DTOs.Appointments;
+using ClinicManagement.Services.Interfaces;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 
-namespace ClinicApi.Controllers;
-
-[Route("api/appointments")]
-public class AppointmentsController(ClinicService clinic) : ApiController
+namespace ClinicManagement.Controllers
 {
-    [HttpGet]
-    public ActionResult<List<Appointment>> Search([FromQuery] int? doctorId, [FromQuery] DateOnly? date) =>
-        clinic.SearchAppointments(doctorId, date);
-
-    [HttpGet("{id:int}")]
-    public ActionResult<Appointment> Get(int id) =>
-        clinic.GetAppointment(id) is { } appointment ? appointment : NotFound();
-
-    [HttpPost]
-    public async Task<ActionResult<Appointment>> Book(CreateAppointmentDto dto, IValidator<CreateAppointmentDto> validator)
+    [Route("api/[controller]")]
+    [ApiController]
+    public class AppointmentsController : ControllerBase
     {
-        if (await Validate(validator, dto) is { } invalid) return invalid;
+        private readonly IAppointmentService _service;
+        private readonly IValidator<CreateAppointmentDto> _validator;
 
-        var result = clinic.Book(dto);
-        return result.Error == Error.None
-            ? CreatedAtAction(nameof(Get), new { id = result.Value!.Id }, result.Value)
-            : Failure(result);
-    }
+        public AppointmentsController(IAppointmentService service, IValidator<CreateAppointmentDto> validator)
+        {
+            _service = service;
+            _validator = validator;
+        }
 
-    [HttpPost("{id:int}/cancel")]
-    public IActionResult Cancel(int id) => Change(id, AppointmentStatus.Cancelled);
+        [HttpGet]
+        public async Task<ActionResult<IEnumerable<AppointmentDto>>> Search(
+            [FromQuery] int? doctorId, [FromQuery] DateOnly? date, CancellationToken ct)
+        {
+            return Ok(await _service.SearchAsync(doctorId, date, ct));
+        }
 
-    [HttpPost("{id:int}/complete")]
-    public IActionResult Complete(int id) => Change(id, AppointmentStatus.Completed);
+        [HttpGet("{id:int}")]
+        public async Task<ActionResult<AppointmentDto>> GetById(int id, CancellationToken ct)
+        {
+            var appointment = await _service.GetByIdAsync(id, ct);
+            return appointment is null ? NotFound() : Ok(appointment);
+        }
 
-    private IActionResult Change(int id, AppointmentStatus status)
-    {
-        var result = clinic.ChangeStatus(id, status);
-        return result.Error == Error.None ? NoContent() : Failure(result);
+        [HttpPost]
+        public async Task<ActionResult<AppointmentDto>> Create(CreateAppointmentDto dto, CancellationToken ct)
+        {
+            var result = await _validator.ValidateAsync(dto, ct);
+            if (!result.IsValid)
+                return BadRequest(new ValidationProblemDetails(result.ToDictionary()));
+
+            var appointment = await _service.CreateAsync(dto, ct);
+            return CreatedAtAction(nameof(GetById), new { id = appointment.Id }, appointment);
+        }
+
+        [HttpPost("{id:int}/cancel")]
+        public async Task<IActionResult> Cancel(int id, CancellationToken ct)
+        {
+            return await _service.CancelAsync(id, ct) ? NoContent() : NotFound();
+        }
+
+        [HttpPost("{id:int}/complete")]
+        public async Task<IActionResult> Complete(int id, CancellationToken ct)
+        {
+            return await _service.CompleteAsync(id, ct) ? NoContent() : NotFound();
+        }
+
+        // GET /api/patients/{id}/appointments
+        [HttpGet("/api/patients/{patientId:int}/appointments")]
+        public async Task<ActionResult<IEnumerable<AppointmentDto>>> PatientHistory(int patientId, CancellationToken ct)
+        {
+            var history = await _service.GetPatientHistoryAsync(patientId, ct);
+            return history is null ? NotFound() : Ok(history);
+        }
     }
 }

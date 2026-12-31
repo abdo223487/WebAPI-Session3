@@ -1,43 +1,73 @@
-using ClinicApi.Dtos;
-using ClinicApi.Models;
-using ClinicApi.Services;
+using ClinicManagement.DTOs.Patients;
+using ClinicManagement.Services.Interfaces;
 using FluentValidation;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
-namespace ClinicApi.Controllers;
-
-[Route("api/patients")]
-public class PatientsController(ClinicService clinic) : ApiController
+namespace ClinicManagement.Controllers
 {
-    [HttpGet]
-    public ActionResult<List<Patient>> GetAll() => clinic.GetPatients();
-
-    [HttpGet("{id:int}")]
-    public ActionResult<Patient> Get(int id) =>
-        clinic.GetPatient(id) is { } patient ? patient : NotFound();
-
-    [HttpPost]
-    public async Task<ActionResult<Patient>> Create(CreatePatientDto dto, IValidator<CreatePatientDto> validator)
+    [Route("api/[controller]")]
+    [ApiController]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError,Type = typeof(ProblemDetails))]
+    public class PatientsController : ControllerBase
     {
-        if (await Validate(validator, dto) is { } invalid) return invalid;
+        private readonly IPatientService _patientService;
 
-        var result = clinic.AddPatient(dto);
-        return result.Error == Error.None
-            ? CreatedAtAction(nameof(Get), new { id = result.Value!.Id }, result.Value)
-            : Failure(result);
-    }
+        public PatientsController(IPatientService patientService)
+        {
+            _patientService = patientService;
+        }
 
-    [HttpGet("{id:int}/appointments")]
-    public ActionResult<List<Appointment>> GetAppointments(int id)
-    {
-        var result = clinic.GetPatientHistory(id);
-        return result.Error == Error.None ? result.Value! : Failure(result);
-    }
+        [HttpGet]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        public async Task<ActionResult<IEnumerable<PatientDto>>> GetAll(CancellationToken ct)
+        {
+            return Ok(await _patientService.GetAllAsync(ct));
+        }
+        [HttpGet("{id:int}")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<PatientDto>> GetById(int id,CancellationToken ct)
+        {
+            var patient = await _patientService.GetByIdAsync(id, ct);
 
-    [HttpDelete("{id:int}")]
-    public IActionResult Delete(int id)
-    {
-        var result = clinic.DeletePatient(id);
-        return result.Error == Error.None ? NoContent() : Failure(result);
+            return patient is null ? NotFound() : Ok(patient);
+        }
+
+        [HttpPost]
+        [ProducesResponseType(StatusCodes.Status201Created)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status409Conflict)]
+        public async Task<ActionResult<PatientDto>> Create(CreatePatientDto dto,[FromServices] IValidator<CreatePatientDto> validator, CancellationToken ct)
+        {
+            var validation = await validator.ValidateAsync(dto, ct);
+            if (!validation.IsValid)
+                return BadRequest(new ValidationProblemDetails(validation.ToDictionary()));
+
+            var patient = await _patientService.CreateAsync(dto, ct);
+
+            return CreatedAtAction(nameof(GetById), new { id = patient.Id }, patient);
+        }
+
+        [HttpPut("{id:int}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType(StatusCodes.Status409Conflict)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<PatientDto>> Update(int id, UpdatePatientDto dto, [FromServices] IValidator<UpdatePatientDto> validator, CancellationToken ct)
+        {
+            var validation = await validator.ValidateAsync(dto, ct);
+            if (!validation.IsValid)
+                return BadRequest(new ValidationProblemDetails(validation.ToDictionary()));
+
+            return await _patientService.UpdateAsync(id, dto, ct) ? NoContent() : NotFound();
+        }
+
+        [HttpDelete("{id:int}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<PatientDto>> Delete(int id, CancellationToken ct)
+        {
+            return await _patientService.DeleteAsync(id, ct) ? NoContent() : NotFound();
+        }
     }
 }

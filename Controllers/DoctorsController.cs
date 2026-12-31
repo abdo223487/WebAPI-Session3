@@ -1,36 +1,75 @@
-using ClinicApi.Dtos;
-using ClinicApi.Models;
-using ClinicApi.Services;
+using ClinicManagement.DTOs.Doctors;
+using ClinicManagement.Services.Interfaces;
 using FluentValidation;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
-namespace ClinicApi.Controllers;
-
-[Route("api/doctors")]
-public class DoctorsController(ClinicService clinic) : ApiController
+namespace ClinicManagement.Controllers
 {
-    [HttpGet]
-    public ActionResult<List<Doctor>> GetAll() => clinic.GetDoctors();
-
-    [HttpGet("{id:int}")]
-    public ActionResult<Doctor> Get(int id) =>
-        clinic.GetDoctor(id) is { } doctor ? doctor : NotFound();
-
-    [HttpPost]
-    public async Task<ActionResult<Doctor>> Create(CreateDoctorDto dto, IValidator<CreateDoctorDto> validator)
+    [Route("api/[controller]")]
+    [ApiController]
+    public class DoctorsController : ControllerBase
     {
-        if (await Validate(validator, dto) is { } invalid) return invalid;
+        private readonly IDoctorService _doctorService;
 
-        var result = clinic.AddDoctor(dto);
-        return result.Error == Error.None
-            ? CreatedAtAction(nameof(Get), new { id = result.Value!.Id }, result.Value)
-            : Failure(result);
-    }
+        public DoctorsController(IDoctorService doctorService)
+        {
+            _doctorService = doctorService;
+        }
 
-    [HttpDelete("{id:int}")]
-    public IActionResult Delete(int id)
-    {
-        var result = clinic.DeleteDoctor(id);
-        return result.Error == Error.None ? NoContent() : Failure(result);
+        [HttpGet]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        public async Task<ActionResult<IEnumerable<DoctorDto>>> GetAll(CancellationToken ct)
+        {
+            return Ok(await _doctorService.GetAllAsync(ct));
+        }
+
+        [HttpGet("{id:int}")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<DoctorDto>> GetById(int id, CancellationToken ct)
+        {
+            var doctor = await _doctorService.GetByIdAsync(id, ct);
+
+            return doctor is null ? NotFound() : Ok(doctor);
+        }
+
+        [HttpPost]
+        [ProducesResponseType(StatusCodes.Status201Created)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        public async Task<ActionResult<DoctorDto>> Create(CreateDoctorDto dto, [FromServices] IValidator<CreateDoctorDto> validator, CancellationToken ct)
+        {
+            var validation = await validator.ValidateAsync(dto, ct);
+            if (!validation.IsValid)
+                return BadRequest(new ValidationProblemDetails(validation.ToDictionary()));
+
+            var doctor = await _doctorService.CreateAsync(dto, ct);
+
+            if (doctor is null)
+                return BadRequest($"Clinic {dto.ClinicId} does not exist.");
+
+            return CreatedAtAction(nameof(GetById), new { id = doctor.Id }, doctor);
+        }
+
+        [HttpPut("{id:int}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> Update(int id, UpdateDoctorDto dto, [FromServices] IValidator<UpdateDoctorDto> validator, CancellationToken ct)
+        {
+            var validation = await validator.ValidateAsync(dto, ct);
+            if (!validation.IsValid)
+                return BadRequest(new ValidationProblemDetails(validation.ToDictionary()));
+
+            return await _doctorService.UpdateAsync(id, dto, ct) ? NoContent() : NotFound();
+        }
+
+        [HttpDelete("{id:int}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> Delete(int id, CancellationToken ct)
+        {
+            return await _doctorService.DeleteAsync(id, ct) ? NoContent() : NotFound();
+        }
     }
 }

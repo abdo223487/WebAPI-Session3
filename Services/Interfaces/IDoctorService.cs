@@ -1,0 +1,18 @@
+using ClinicManagement.DTOs.Doctors;
+
+namespace ClinicManagement.Services.Interfaces
+{
+    public interface IDoctorService
+    {
+        Task<IEnumerable<DoctorDto>> GetAllAsync(CancellationToken ct = default);
+
+        Task<DoctorDto?> GetByIdAsync(int id, CancellationToken ct = default);
+
+        // null => the clinic does not exist
+        Task<DoctorDto?> CreateAsync(CreateDoctorDto dto, CancellationToken ct = default);
+
+        Task<bool> UpdateAsync(int id, UpdateDoctorDto dto, CancellationToken ct = default);
+
+        Task<bool> DeleteAsync(int id, CancellationToken ct = default);
+    }
+}
