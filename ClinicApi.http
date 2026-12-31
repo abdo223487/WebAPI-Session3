@@ -1,0 +1,55 @@
+@url = http://localhost:5000
+
+### Clinic
+POST {{url}}/api/clinics
+Content-Type: application/json
+
+{ "name": "Dental" }
+
+### Doctor
+POST {{url}}/api/doctors
+Content-Type: application/json
+
+{ "fullName": "Mona Said", "clinicId": 1 }
+
+### Invalid patient (400)
+POST {{url}}/api/patients
+Content-Type: application/json
+
+{ "fullName": "", "phone": "abc", "dateOfBirth": "2090-01-01", "gender": "Male" }
+
+### Patient (201)
+POST {{url}}/api/patients
+Content-Type: application/json
+
+{ "fullName": "Ahmed Ali", "phone": "01012345678", "dateOfBirth": "2000-01-01", "gender": "Male" }
+
+### Book (201)
+POST {{url}}/api/appointments
+Content-Type: application/json
+
+{ "patientId": 1, "doctorId": 1, "startTime": "2030-01-01T10:00:00+02:00", "durationMinutes": 30 }
+
+### Overlap (409)
+POST {{url}}/api/appointments
+Content-Type: application/json
+
+{ "patientId": 1, "doctorId": 1, "startTime": "2030-01-01T10:15:00+02:00", "durationMinutes": 30 }
+
+### Search
+GET {{url}}/api/appointments?doctorId=1&date=2030-01-01
+
+### History
+GET {{url}}/api/patients/1/appointments
+
+### Unknown patient (404)
+GET {{url}}/api/patients/99/appointments
+
+### Delete patient (409)
+DELETE {{url}}/api/patients/1
+
+### Delete doctor (409)
+DELETE {{url}}/api/doctors/1
+
+### Cancel (204)
+POST {{url}}/api/appointments/1/cancel
